@@ -1,0 +1,77 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Bedrock Model IDs API with caching
+
+Parameters:
+  CacheTTLHours:
+    Type: Number
+    Default: 6
+    Description: Cache TTL in hours
+
+  Regions:
+    Type: String
+    Default: "eu-north-1,eu-west-1,eu-central-1,us-west-2,us-east-1"
+    Description: Comma-separated list of AWS regions to query
+
+Globals:
+  Function:
+    Timeout: 60
+    MemorySize: 512
+    Runtime: python3.12
+
+Resources:
+  BedrockModelsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: app.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref CacheTable
+          CACHE_TTL_HOURS: !Ref CacheTTLHours
+          REGIONS: !Ref Regions
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CacheTable
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:ListFoundationModels
+                - bedrock:ListInferenceProfiles
+              Resource: "*"
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - "*"
+          AllowMethods:
+            - GET
+          AllowHeaders:
+            - "*"
+
+  CacheTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: bedrock-inference-profiles-cache
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+Outputs:
+  FunctionUrl:
+    Description: Lambda Function URL
+    Value: !GetAtt BedrockModelsFunctionUrl.FunctionUrl
+  FunctionName:
+    Description: Lambda Function Name
+    Value: !Ref BedrockModelsFunction
+  TableName:
+    Description: DynamoDB Table Name
+    Value: !Ref CacheTable
